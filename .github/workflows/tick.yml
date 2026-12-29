@@ -1,0 +1,54 @@
+name: artex-keeper-tick
+# OFF-BOX TICKER — GitHub's `schedule` trigger is congested on this account
+# (hours of delay, most ticks dropped), so this public repo keeps the private
+# artex-keeper observer alive: every push starts a run, each run dispatches
+# the keeper via repository_dispatch, sleeps 15 min, then pushes itself.
+# Public repo = unlimited free Actions minutes. Restart via workflow_dispatch
+# if the loop ever stops (check the run history for a failed push step).
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keeper-tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Dispatch the private keeper observer
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.KEEPER_PAT }}
+        run: |
+          gh api -X POST "repos/Otsmane-Ahmed/artex-fleet/dispatches" \
+            -f event_type=keeper-tick \
+            && echo "keeper dispatched" \
+          || echo "::warning::keeper dispatch failed (will retry next tick)"
+
+      - name: Sleep 15 minutes then push to keep the loop alive
+        env:
+          KEEPER_PAT: ${{ secrets.KEEPER_PAT }}
+        run: |
+          sleep 900
+          echo "$(date -u +%FT%TZ)" >> tick.log
+          git config user.name "keeper-tick"
+          git config user.email "keeper-tick@users.noreply.github.com"
+          git add tick.log
+          git commit -q -m "tick $(date -u +%FT%TZ)"
+          git remote set-url origin "https://x-access-token:${KEEPER_PAT}@github.com/Otsmane-Ahmed/artex-keeper-tick.git"
+          for i in 1 2 3; do
+            git push -q origin main && echo "loop continued" && exit 0
+            sleep 10
+          done
+          echo "::error::push failed 3x — ticker loop STOPPED, restart with workflow_dispatch"
+          exit 1
