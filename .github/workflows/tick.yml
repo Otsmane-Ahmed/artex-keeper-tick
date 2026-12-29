@@ -24,6 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: main # always the branch tip: workflow_dispatch runs carry a stale github.sha
 
       - name: Dispatch the private keeper observer
         continue-on-error: true
